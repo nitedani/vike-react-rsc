@@ -1562,6 +1562,21 @@ function testSsrFalse(isStatic: boolean) {
     await page.waitForSelector("#spa-rerender");
     expect(await page.textContent("#spa-rendered-on")).to.equal("Rendered on the server");
   });
+
+  // A static host has no server to run the action
+  if (!isStatic) {
+    test("rerender() keeps the data a +data.client loaded in the browser, as the server doesn't send it", async () => {
+      await page.goto(getServerUrl() + "/spa");
+      await page.waitForSelector("#spa-rerender");
+      expect(await page.textContent("#spa-data")).to.equal('{"from":"+data.client"}');
+      const renders = Number(await page.textContent("#spa-renders"));
+      await page.click("#spa-rerender");
+      await autoRetry(async () => {
+        expect(Number(await page.textContent("#spa-renders"))).to.be.greaterThan(renders);
+      });
+      expect(await page.textContent("#spa-data")).to.equal('{"from":"+data.client"}');
+    });
+  }
 }
 
 function testPageLoading() {
