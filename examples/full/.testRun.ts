@@ -2266,7 +2266,9 @@ function testErrorPageInBrowser(isStatic: boolean) {
       await page.context().clearCookies({ name: "failData" });
       await page.click('button:text-is("Try again")');
       await waitForHydration("Fail now");
-      expect(await page.textContent("[data-error-page]")).to.equal("isErrorPage: false");
+      await autoRetry(async () => {
+        expect(await page.textContent("[data-error-page]")).to.equal("isErrorPage: false, is404: undefined");
+      });
     });
   }
 
