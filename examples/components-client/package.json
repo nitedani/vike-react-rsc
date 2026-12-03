@@ -16,7 +16,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
-    "vike": "0.4.269",
+    "vike": "0.4.271",
     "vike-react": "npm:vike-react-rsc@^1",
     "vike-react-rsc": "^1.0.0",
     "vite": "^8.2.0",
