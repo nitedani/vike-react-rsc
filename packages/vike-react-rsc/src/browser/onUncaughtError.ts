@@ -35,8 +35,5 @@ export function onUncaughtError(error: unknown, componentStackToLog: string | un
 
 // Vike's error page is on screen, and no one clicked or pressed a key since Vike showed it, e.g. on its Try again
 function isErrorPageOwnError(): boolean {
-  const current = getCurrentPageContext();
-  // An action's answer replaces the tree under a fork of Vike's pageContext, which keeps isErrorPage
-  // TODO: compare only isErrorPage once https://github.com/vikejs/vike/pull/3753 is released
-  return current.isErrorPage === true && getShownPageContext() === current && shared.lastInputOn !== current;
+  return getShownPageContext().isErrorPage === true && shared.lastInputOn !== getCurrentPageContext();
 }
