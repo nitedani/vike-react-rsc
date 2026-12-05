@@ -1,3 +1,4 @@
+import { ErrorPageFlags } from "./ErrorPageFlags";
 import { ThrowsOnClick } from "./ThrowsOnClick";
 
 export default function Page() {
@@ -5,6 +6,7 @@ export default function Page() {
     <>
       <h1>A page whose component throws on a click</h1>
       <ThrowsOnClick />
+      <ErrorPageFlags />
     </>
   );
 }

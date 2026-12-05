@@ -915,6 +915,17 @@ function testActionAbort() {
     });
     await page.context().clearCookies();
   });
+
+  test("Server action: throw render() of a page without +data shows it with no data, as a navigation does", async () => {
+    await page.goto(getServerUrl() + "/actions");
+    await waitForHydration("Slow save");
+    await page.click('button:has-text("Log in, then render the account")');
+    await autoRetry(async () => {
+      expect(await page.textContent("#account-user")).to.equal("Logged in as bob");
+    });
+    expect(await page.textContent("[data-page-data]")).to.equal("none");
+    await page.context().clearCookies();
+  });
 }
 
 function testUnknownAction() {
@@ -1551,6 +1562,21 @@ function testSsrFalse(isStatic: boolean) {
     await page.waitForSelector("#spa-rerender");
     expect(await page.textContent("#spa-rendered-on")).to.equal("Rendered on the server");
   });
+
+  // A static host has no server to run the action
+  if (!isStatic) {
+    test("rerender() keeps the data a +data.client loaded in the browser, as the server doesn't send it", async () => {
+      await page.goto(getServerUrl() + "/spa");
+      await page.waitForSelector("#spa-rerender");
+      expect(await page.textContent("#spa-data")).to.equal('{"from":"+data.client"}');
+      const renders = Number(await page.textContent("#spa-renders"));
+      await page.click("#spa-rerender");
+      await autoRetry(async () => {
+        expect(Number(await page.textContent("#spa-renders"))).to.be.greaterThan(renders);
+      });
+      expect(await page.textContent("#spa-data")).to.equal('{"from":"+data.client"}');
+    });
+  }
 }
 
 function testPageLoading() {
@@ -2231,6 +2257,18 @@ function testErrorPageInBrowser(isStatic: boolean) {
       await page.click('button:text-is("Fail now")');
       await page.waitForSelector("h1:text-is('Something went wrong')");
       expectLog(ACTION_FAILED_LOG);
+    });
+
+    test("The error page's Try again shows the page, which usePageContext() doesn't call the error page, as after a navigation", async () => {
+      await page.context().addCookies([{ name: "failData", value: "1", url: getServerUrl() }]);
+      await page.goto(getServerUrl() + "/throws-on-click");
+      await waitForHydration("Try again");
+      await page.context().clearCookies({ name: "failData" });
+      await page.click('button:text-is("Try again")');
+      await waitForHydration("Fail now");
+      await autoRetry(async () => {
+        expect(await page.textContent("[data-error-page]")).to.equal("isErrorPage: false, is404: undefined");
+      });
     });
   }
 
