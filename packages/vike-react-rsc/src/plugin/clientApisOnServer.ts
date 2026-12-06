@@ -1,5 +1,5 @@
 import type { ESTree, Plugin } from "vite";
-import { getComponentConfigs } from "./componentConfigs";
+import { getComponentConfigs, isClientDefault } from "./componentConfigs";
 import { describeServerComponentImport, getBuildImporters, getDevImporters } from "./diagnostics";
 import { getDirectives, getFile, getFileName, isAppFile, isModuleFile, parseCompiled } from "./parse";
 import { findServerComponentImport, getModule, type Context } from "./serverComponentImports";
@@ -11,7 +11,8 @@ const clientApis: string[] = [
 ];
 
 /** Warn when an app's server file imports or re-exports a React client API by name from "react". Dev warns as the file
- * loads. The build lists each file and the shortest import chain from each Page, Layout, Wrapper or Loading that uses it. */
+ * loads. The build shows the shortest import chain from each Page, Layout, Wrapper or Loading that uses it, or, under
+ * components: 'client', the imported server component that makes the file run on the server. */
 export function clientApisOnServer(): Plugin {
   // The React client APIs of each server file the rsc build loads
   const clientApiUses = new Map<string, string[]>();
@@ -94,9 +95,9 @@ async function getClientApiWarning(id: string, apis: string[], chains: string[][
   const { root } = context.environment.config;
   const uses = apis.map((api) => (api === "Component" || api === "PureComponent" ? api : `${api}()`)).join(", ");
   const runsOnServer = `${getFileName(id, root)} uses ${uses} from react, which React's build for server components lacks, but a client component can use, also when SSR renders it on the server`;
-  // A file without a directive that imports a server component runs on the server for it, and a "use client" file can't import one
+  // Under components: 'client', a file without a directive that imports a server component runs on the server for it, and a "use client" file can't import one
   const walk = (file: string) => getModule(context, file);
-  const { serverComponentImport } = (await walk(getFile(id))).directives.length === 0 ? await findServerComponentImport(getFile(id), walk) : {};
+  const { serverComponentImport } = isClientDefault() && (await walk(getFile(id))).directives.length === 0 ? await findServerComponentImport(getFile(id), walk) : {};
   if (serverComponentImport) {
     const { serverComponent, through, removeDirective } = describeServerComponentImport(serverComponentImport.map((file) => getFileName(file, root)));
     return `${runsOnServer}, as it imports the server component ${serverComponent}${through}: move the code that uses ${uses} into a "use client" component${removeDirective}`;
