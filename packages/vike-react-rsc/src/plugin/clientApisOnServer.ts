@@ -11,8 +11,8 @@ const clientApis: string[] = [
 ];
 
 /** Warn when an app's server file imports or re-exports a React client API by name from "react". Dev warns as the file
- * loads. The build shows the shortest import chain from each Page, Layout, Wrapper or Loading that uses it, or, under
- * components: 'client', the imported server component that makes the file run on the server. */
+ * loads. Build import chains stop at the first configured Page, Layout, Wrapper or Loading on each path. Under
+ * components: 'client', the warning names the imported server component when one makes the file run on the server. */
 export function clientApisOnServer(): Plugin {
   // The React client APIs of each server file the rsc build loads
   const clientApiUses = new Map<string, string[]>();
@@ -100,7 +100,12 @@ async function getClientApiWarning(id: string, apis: string[], chains: string[][
   const { serverComponentImport } = isClientDefault() && (await walk(getFile(id))).directives.length === 0 ? await findServerComponentImport(getFile(id), walk) : {};
   if (serverComponentImport) {
     const { serverComponent, through, removeDirective } = describeServerComponentImport(serverComponentImport.map((file) => getFileName(file, root)));
-    return `${runsOnServer}, as it imports the server component ${serverComponent}${through}: move the code that uses ${uses} into a "use client" component${removeDirective}`;
+    const warning = `${runsOnServer}, as it imports the server component ${serverComponent}${through}: move the code that uses ${uses} into a "use client" component`;
+    const ancestors = [...new Set(chains.flatMap((chain) => chain.slice(1)))];
+    for (const file of ancestors) {
+      if ((await walk(getFile(file))).directives.includes("use server component")) return warning;
+    }
+    return warning + removeDirective;
   }
   const warnings = chains.map(([, ...importers]) => {
     const [importer, ...between] = importers.map((file) => getFileName(file, root)).reverse();

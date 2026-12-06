@@ -2,7 +2,7 @@ import type { Plugin } from "vite";
 import { getComponentConfigs, isClientDefault } from "./componentConfigs";
 import { getFileName, isAppFile, startsWithDirective } from "./parse";
 
-/** A Page, Layout, Wrapper or Loading must be a component. "use server" makes it a callable server function. */
+/** Reject a module-level "use server" directive on an app file configured as Page, Layout, Wrapper or Loading. */
 export function noServerFunctionComponents(): Plugin {
   return {
     name: "vike-react-rsc:no-server-function-components",
