@@ -31,16 +31,6 @@ export async function startsWithDirective(code: string, id: string, directive: D
   return code.includes(directive) && getDirectives(await parse(code, id)).includes(directive);
 }
 
-/** The source of each name the module imports: a default, named or namespace import */
-export function getImports(program: ESTree.Program): Map<string, string> {
-  const imports = new Map<string, string>();
-  for (const statement of program.body) {
-    if (statement.type !== "ImportDeclaration" || statement.importKind === "type") continue;
-    for (const specifier of statement.specifiers) imports.set(specifier.local.name, String(statement.source.value));
-  }
-  return imports;
-}
-
 /** Each module that a module as `parseCompiled()` gives it imports or re-exports statically */
 export function getImportSources(program: ESTree.Program): string[] {
   return program.body.flatMap((statement) => {

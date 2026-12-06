@@ -17,7 +17,6 @@ const vikeReactRsc: Config = {
   onCreatePageContext: [`import:${OWN_SERVER_HOOK}:onCreatePageContext`, "import:vike-react-rsc/__internal/browserHooks:throwLateError"],
   onRenderHtml: `import:${OWN_SERVER_HOOK}:onRenderHtml`,
   onRenderClient: "import:vike-react-rsc/__internal/browser:onRenderClient",
-  onError: "import:vike-react-rsc/__internal/onError:onError",
   middleware: ["import:vike-react-rsc/__internal/middleware:actionRedirectMiddleware", "import:vike-react-rsc/__internal/middleware:rscMiddleware"],
   rscRuntime: "import:vike-react-rsc/__internal/rsc:rscRuntime",
   passToClient: ["rscPayload", "_configViaHook"],

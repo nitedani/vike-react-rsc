@@ -87,9 +87,8 @@ export function placement(): Plugin[] {
 }
 
 function getServerComponentFlags(id: string, { serverComponentImport }: Decision, root: string): ServerComponentFlags {
-  // For a file that is one because it imports a server component: the files from it to that server component
-  const files = serverComponentImport?.map((imported) => getFileName(imported, root));
-  return { isServerComponent: true, file: path.relative(root, getFile(id)), serverComponentImport: files };
+  const imported = serverComponentImport?.at(-1);
+  return { isServerComponent: true, file: path.relative(root, getFile(id)), serverComponentImport: imported && getFileName(imported, root) };
 }
 
 // Outside the rsc env, a server Page, Layout, Wrapper or Loading: the page renders from its Flight, which has what it

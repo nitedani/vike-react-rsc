@@ -60,7 +60,7 @@ export class ActionCall {
     const { runtime, pageContext: rscPageContext } = getRsc(pageContext);
     // No outcome: the action threw. After render() to a page, the answer is that page, as for a form; Vike's error
     // page is left out, as callServer() rejects on its status without reading it
-    const { returnValue, rerender } = this.outcome?.kind === "ran" ? this.outcome : { returnValue: undefined, rerender: !this.outcome && isPageAfterRender(pageContext) };
+    const { returnValue, rerender } = this.outcome?.kind === "ran" ? this.outcome : { returnValue: undefined, rerender: !this.outcome && !pageContext.isErrorPage };
     // The browser has only the config of the page Vike showed, and an answer may render another page, e.g. after a throw render()
     const passedToClient = rerender ? { ...getPassedToClient(pageContext), headSettings: getHeadSettings(pageContext) } : undefined;
     return runtime.actionPayload(rscPageContext, returnValue, { scopeKind: this.#scopeKind, passedToClient });
@@ -117,11 +117,6 @@ export class ActionCall {
       headers: new Headers([...this.#setCookies.map((setCookie): [string, string] => ["set-cookie", setCookie]), ["content-type", FLIGHT_CONTENT_TYPE]]),
     });
   }
-}
-
-// Not Vike's error page, whose is404 is set: after the action's `throw render()`, the page it rendered
-function isPageAfterRender(pageContext: PageContextServer): boolean {
-  return pageContext.is404 === null;
 }
 
 // Vike's +middleware. When the request calls a server action, it hands the action to the page that Vike renders after

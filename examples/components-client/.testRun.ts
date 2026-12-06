@@ -16,7 +16,7 @@ const HYDRATION_ERROR = "A page failed to hydrate on demand";
 const AFTER_RENDER_ERROR = "A page's +onAfterRenderClient failed on demand";
 const SERVER_FUNCTION_COMPONENT_ERROR = 'starts with "use server", which makes its exports server functions';
 const CLIENT_HOOK_ERROR = "is for client components";
-const CLIENT_API_ERROR = "which runs only in the browser, but runs on the server";
+const CLIENT_API_ERROR = "which React's build for server components lacks, but a client component can use, also when SSR renders it on the server";
 const CLIENT_APIS_WARNING = "[plugin vike-react-rsc:client-apis-on-server]";
 const EXPORT_ALL_ERROR = "doesn't name its Page";
 // Logged by /use-config-server
@@ -37,8 +37,6 @@ function testRun(cmd: `pnpm run ${"dev" | "preview"}`) {
           logText.includes(CLIENT_API_ERROR) ||
           logText.includes(EXPORT_ALL_ERROR) ||
           logText.includes("useState is not a function") ||
-          logText.includes("createContext is not a function") ||
-          logText.includes("Class extends value undefined") ||
           logText.includes("HTTP response ← /helper 500"))) ||
       logText.includes(SERVER_COMPONENT_IN_BROWSER_ERROR) ||
       (logSource === "Browser Error" && logText.includes("status of 500")) ||
@@ -718,17 +716,12 @@ function testServerFunctionComponents() {
     expect(output).to.include(`pages/js-page/+Page.js ${SERVER_FUNCTION_COMPONENT_ERROR}`);
   });
 
-  test('Build: a "use server" export rendered as a component fails the build, by JSX or by createElement() imported as another name', async () => {
-    const useServer = (source: string) => source.replace('"use server component";', '"use server";');
-    const error = `pages/markdown/+Page.tsx renders Markdown, but components/Markdown.tsx ${SERVER_FUNCTION_COMPONENT_ERROR}`;
-    expect(await getBuildError("./components/Markdown.tsx", useServer)).to.include(error);
-    editFile("./components/Markdown.tsx", useServer);
-    const output = await getBuildError("./pages/markdown/+Page.tsx", (source) =>
-      source
-        .replace("import { Markdown }", 'import { createElement as h } from "react";\n$&')
-        .replace(/<Markdown source=(".*") \/>/, "h(Markdown, { source: $1 })")
+  test('Build: a <form> can use a server action named "form"', async () => {
+    editFile("./actions/rerenderPage.ts", (source) => source + "\nexport async function form() {}\n");
+    const { isSuccess, output } = await build("./pages/helper/+Page.tsx", () =>
+      'import { form } from "../../actions/rerenderPage";\nexport default function Page() { return <form action={form} />; }\n'
     );
-    expect(output).to.include(error);
+    expect(isSuccess, output).to.equal(true);
   });
 }
 
@@ -740,41 +733,16 @@ function testClientHooks() {
     );
   });
 
-  test('Dev: a server component calling useState() gets React\'s error, naming its file and "use client"', async () => {
-    await expectHelperPageError(
-      `"use server component";\nimport { useState } from "react";\nexport default function Page() {\n  useState(0);\n  return null;\n}\n`,
-      `pages/helper/+Page.tsx calls useState(), ${CLIENT_API_ERROR}: move the code that calls useState() into a "use client" file (this one, if nothing else in it needs the server): TypeError`
-    );
-  });
-
-  test("Dev: a page that a server component import moves to the server and that calls useState() gets React's error, naming its file, the import and the fix", async () => {
-    await expectHelperPageError(
-      'import { useState } from "react";\nimport { Markdown } from "../../components/Markdown";\nexport default function Page() {\n  useState(0);\n  return <Markdown source="A page" />;\n}\n',
-      `pages/helper/+Page.tsx calls useState(), ${CLIENT_API_ERROR}, as pages/helper/+Page.tsx imports the server component components/Markdown.tsx: ` +
-        'move the code that calls useState() into a "use client" component, or remove "use server component" from components/Markdown.tsx, if nothing in it needs the server: TypeError'
-    );
-  });
-
-  test('Dev: a file that calls useState() on a page that a server component import moves to the server, but that imports none, gets React\'s error, naming its file and "use client", and a warning as it loads', async () => {
+  test("Dev: a server file that imports useState() warns when a server component import moves its page to the server", async () => {
     editFile("./components/Leaf.tsx", (source) => `import { useState } from "react";\n${source.replace("export function Leaf() {", "$&\n  useState(0);")}`);
     await expectHelperPageError(
       'import { Markdown } from "../../components/Markdown";\nimport { Leaf } from "../../components/Leaf";\nexport default function Page() {\n  return <><Markdown source="A page" /><Leaf /></>;\n}\n',
-      `components/Leaf.tsx calls useState(), ${CLIENT_API_ERROR}: move the code that calls useState() into a "use client" file (this one, if nothing else in it needs the server): TypeError`
+      "useState is not a function"
     );
-    // And the warning as the server loaded it
     expectLog(`components/Leaf.tsx uses useState() from react, ${CLIENT_API_ERROR}, as pages/helper/+Page.tsx imports it: move the code that uses useState() into a "use client" file`);
   });
 
-  test('Dev: a server file calling createContext() or extending Component as it loads gets the same hint', async () => {
-    for (const [code, use] of [
-      ['import { createContext } from "react";\nconst Context = createContext(null);\nexport default function Page() {\n  return null;\n}\n', "calls createContext()"],
-      ['import { Component } from "react";\nexport default class Page extends Component {\n  render() {\n    return null;\n  }\n}\n', "extends Component or PureComponent"],
-    ]) {
-      await expectHelperPageError(`"use server component";\n${code}`, `pages/helper/+Page.tsx ${use}, ${CLIENT_API_ERROR}: move the code that ${use} into a "use client" file (this one, if nothing else in it needs the server)`);
-    }
-  });
-
-  test("Build: server files that import browser-only React APIs build, with one warning naming each with the files that import it", async () => {
+  test("Build: server files that import or re-export React client APIs by name build, with one warning naming each with the files that import it", async () => {
     // The dev server sees the edits too, and renders nothing with them while no page is open
     await page.goto("about:blank");
     editFile("./components/Leaf.tsx", (source) => `import { createContext } from "react";\nexport const LeafContext = createContext(null);\n${source}`);
@@ -784,12 +752,8 @@ function testClientHooks() {
     editFile("./components/Badge.tsx", (source) => `export { useOptimistic as optimistic } from "react";\n${source}`);
     const { isSuccess, output } = await build("./pages/markdown/+Page.tsx", (source) =>
       source
-        // React.useState() here is the import's, whatever a function beside it or a block before it calls React
-        .replace(
-          '"use server component";',
-          '$&\nimport * as React from "react";\nimport { Article } from "../../components/Article";\nfunction label({ React }: { React: { version: string } }) {\n  return React.version;\n}\nconst { useReducer: reducer, useRef = () => null } = React;\nconsole.log(reducer, useRef);'
-        )
-        .replace("export default function Page() {", '$&\n  {\n    const React = { version: "A block\'s" };\n    console.log(React.version, label);\n  }\n  React.useState(0);\n  console.log(Article);')
+        .replace('"use server component";', '$&\nimport { useReducer, useRef, useState } from "react";\nimport { Article } from "../../components/Article";')
+        .replace("export default function Page() {", "$&\n  console.log(useReducer, useRef, useState, Article);")
     );
     expect(isSuccess).to.equal(true);
     expect(output.split(CLIENT_APIS_WARNING).length - 1).to.equal(1);
@@ -804,20 +768,7 @@ function testClientHooks() {
     expect(output).to.include(`pages/markdown/+Page.tsx uses useReducer(), useRef(), useState() from react, ${CLIENT_API_ERROR}: move the code that uses useReducer(), useRef(), useState() into a "use client" file`);
   });
 
-  test("Build: a server component importing React's server APIs, only the types of browser-only ones, or with a local variable named like its React import, builds without the warning", async () => {
-    // pages/server/+Page.tsx, a server component, also imports Counter, a "use client" file that imports useState()
-    editFile("./pages/server/+Page.tsx", (source) =>
-      source
-        .replace(
-          '"use server component";',
-          '$&\nimport * as React from "react";\nfunction label(React: { useState: () => string }) {\n  return React.useState();\n}\n' +
-            'function hoisted() {\n  if (Math.random() > 2) {\n    var React: any = {};\n  }\n  return React.useState();\n}\n' +
-            'const named = function React(this: any) {\n  return (React as any).useState();\n};\n' +
-            'function declaredAfterUse() {\n  const state = React.useState();\n  var React: any;\n  return state;\n}\n' +
-            'function destructured(React: { useState: () => string }) {\n  const { useState } = React;\n  return useState();\n}\nconsole.log(hoisted, named, declaredAfterUse, destructured);'
-        )
-        .replace("export default async function Page() {", '$&\n  console.log(React.version, label({ useState: () => "A label" }));')
-    );
+  test("Build: a server component importing React's server APIs and only the types of client APIs builds without the warning", async () => {
     const { isSuccess, output } = await build("./pages/markdown/+Page.tsx", (source) =>
       source
         .replace(
@@ -829,6 +780,15 @@ function testClientHooks() {
     );
     expect(isSuccess).to.equal(true);
     expect(output).to.not.include(CLIENT_API_ERROR);
+  });
+
+  test('Build: under components: "server", a server file importing a "use server component" child names its importing page', async () => {
+    await page.goto("about:blank");
+    editFile("./components/Article.tsx", (source) => `${source}\nexport { useState } from "react";\n`);
+    const { isSuccess, output } = await build("./pages/+config.ts", (source) => source.replace('components: "client"', 'components: "server"'));
+    expect(isSuccess).to.equal(true);
+    expect(output).to.include(`components/Article.tsx uses useState() from react, ${CLIENT_API_ERROR}, as pages/ancestor/+Page.tsx imports it:`);
+    expect(output).to.not.include('remove "use server component" from components/Markdown.tsx');
   });
 }
 
