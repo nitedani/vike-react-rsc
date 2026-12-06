@@ -141,7 +141,7 @@ async function getPagePayload(pageContext: PageContextClient): Promise<PagePaylo
   const serverComponent = findServerComponent(pageContext);
   if (serverComponent) {
     const { file, serverComponentImport } = serverComponent;
-    const cause = serverComponentImport ? `${file} imports the server component ${serverComponentImport.at(-1)}` : `${file} starts with "use server component"`;
+    const cause = serverComponentImport ? `${file} imports the server component ${serverComponentImport}` : `${file} starts with "use server component"`;
     throw cannotRenderInBrowser(pageContext, cause);
   }
   return { root: getPageElement(pageContext), formState: flight?.formState };
