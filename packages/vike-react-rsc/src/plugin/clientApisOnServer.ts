@@ -1,4 +1,4 @@
-import { Visitor, type ESTree, type Plugin } from "vite";
+import type { ESTree, Plugin } from "vite";
 import { getComponentConfigs } from "./componentConfigs";
 import { describeServerComponentImport, getBuildImporters, getDevImporters } from "./diagnostics";
 import { getDirectives, getFile, getFileName, isAppFile, isModuleFile, parseCompiled } from "./parse";
@@ -10,12 +10,10 @@ const clientApis: string[] = [
   "useOptimistic", "useReducer", "useRef", "useState", "useSyncExternalStore", "useTransition",
 ];
 
-/** An app's server file that names a browser-only React API, so not through `export *` or `React[key]`, gets a warning, in
- * dev as the server loads it and in the build one that lists every such file, naming each Page, Layout, Wrapper or Loading
- * that imports it and the files in between. Not an error: the file may use it only in the browser, e.g. in a hook that only
- * client components call. React's error, with getRenderErrorHint(), reports a call that runs on the server */
+/** Warn when an app's server file imports or re-exports a React client API by name from "react". Dev warns as the file
+ * loads. The build lists each file and the shortest import chain from each Page, Layout, Wrapper or Loading that uses it. */
 export function clientApisOnServer(): Plugin {
-  // The browser-only React APIs of each server file the rsc build loads
+  // The React client APIs of each server file the rsc build loads
   const clientApiUses = new Map<string, string[]>();
   // plugin-rsc builds the rsc env twice, first to find the client references: both load the same files
   let warned: string | undefined;
@@ -76,10 +74,8 @@ function getShortestImportChains(id: string, isComponent: (id: string) => unknow
   return chains.length > 0 ? chains : [[id]];
 }
 
-// The browser-only APIs the module imports from React: by name, re-exported by name, or used on a namespace or default import, e.g. React.useState or const { useState } = React
 function getClientApis(program: ESTree.Program): string[] {
   const apis = new Set<string>();
-  const namespaces = new Set<string>();
   const addApi = (name: ESTree.Node) => {
     if (name.type === "Identifier" && clientApis.includes(name.name)) apis.add(name.name);
   };
@@ -87,108 +83,17 @@ function getClientApis(program: ESTree.Program): string[] {
     if (statement.type === "ExportNamedDeclaration" && statement.source?.value === "react") statement.specifiers.forEach(({ local }) => addApi(local));
     if (statement.type !== "ImportDeclaration" || statement.source.value !== "react") continue;
     for (const specifier of statement.specifiers) {
-      if (specifier.type !== "ImportSpecifier") namespaces.add(specifier.local.name);
-      else addApi(specifier.imported);
+      if (specifier.type === "ImportSpecifier") addApi(specifier.imported);
     }
   }
-  for (const api of getNamespaceApis(program, namespaces)) apis.add(api);
   return [...apis];
-}
-
-// The browser-only APIs used as `name.api` or destructured from `name`, where `name` is one of `namespaces` and no scope around the use binds another `name`
-function getNamespaceApis(program: ESTree.Program, namespaces: Set<string>): string[] {
-  const scopes: LexicalScope[] = [{ names: new Set(), isFunction: true }];
-  const uses: { name: string; api: string; around: LexicalScope[] }[] = [];
-  const addUse = (name: string, key: ESTree.Node, computed: boolean) => {
-    if (!computed && key.type === "Identifier" && clientApis.includes(key.name)) uses.push({ name, api: key.name, around: [...scopes] });
-  };
-  const declare = (pattern: ESTree.Node | null | undefined, scope = scopes.at(-1)!) => {
-    for (const name of getBoundNames(pattern)) scope.names.add(name);
-  };
-  const enter = (isFunction = false) => scopes.push({ names: new Set(), isFunction });
-  const exit = () => scopes.pop();
-  const enterBlock = () => enter();
-  const enterFunction = ({ type, id, params }: ESTree.Function) => {
-    // A function declaration's name is bound around it, a function expression's only inside it
-    if (type === "FunctionDeclaration") declare(id);
-    enter(true);
-    if (type === "FunctionExpression") declare(id);
-    params.forEach((param) => declare(param));
-  };
-  new Visitor({
-    FunctionDeclaration: enterFunction,
-    "FunctionDeclaration:exit": exit,
-    FunctionExpression: enterFunction,
-    "FunctionExpression:exit": exit,
-    ArrowFunctionExpression: ({ params }) => {
-      enter(true);
-      params.forEach((param) => declare(param));
-    },
-    "ArrowFunctionExpression:exit": exit,
-    StaticBlock: () => enter(true),
-    "StaticBlock:exit": exit,
-    BlockStatement: enterBlock,
-    "BlockStatement:exit": exit,
-    ForStatement: enterBlock,
-    "ForStatement:exit": exit,
-    ForInStatement: enterBlock,
-    "ForInStatement:exit": exit,
-    ForOfStatement: enterBlock,
-    "ForOfStatement:exit": exit,
-    SwitchStatement: enterBlock,
-    "SwitchStatement:exit": exit,
-    CatchClause: ({ param }) => {
-      enter();
-      declare(param);
-    },
-    "CatchClause:exit": exit,
-    ClassDeclaration: ({ id }) => declare(id),
-    ClassExpression: ({ id }) => {
-      enter();
-      declare(id);
-    },
-    "ClassExpression:exit": exit,
-    VariableDeclaration: ({ kind, declarations }) => {
-      // var belongs to the enclosing function, wherever it's written
-      const scope = kind === "var" ? scopes.findLast(({ isFunction }) => isFunction) : scopes.at(-1);
-      for (const { id } of declarations) declare(id, scope);
-    },
-    VariableDeclarator: ({ id, init }) => {
-      if (id.type !== "ObjectPattern" || init?.type !== "Identifier" || !namespaces.has(init.name)) return;
-      for (const property of id.properties) if (property.type === "Property") addUse(init.name, property.key, property.computed);
-    },
-    MemberExpression: ({ object, property, computed }) => {
-      if (object.type === "Identifier" && namespaces.has(object.name)) addUse(object.name, property, computed);
-    },
-  }).visit(program);
-  // Once every scope is complete: a name can be bound after its use, e.g. by a var further down
-  return uses.filter(({ name, around }) => !around.some((scope) => scope.names.has(name))).map(({ api }) => api);
-}
-
-type LexicalScope = { names: Set<string>; isFunction: boolean };
-
-function getBoundNames(pattern: ESTree.Node | null | undefined): string[] {
-  switch (pattern?.type) {
-    case "Identifier":
-      return [pattern.name];
-    case "ObjectPattern":
-      return pattern.properties.flatMap((property) => getBoundNames(property.type === "Property" ? (property.value as ESTree.Node) : property));
-    case "ArrayPattern":
-      return pattern.elements.flatMap(getBoundNames);
-    case "AssignmentPattern":
-      return getBoundNames(pattern.left);
-    case "RestElement":
-      return getBoundNames(pattern.argument);
-    default:
-      return [];
-  }
 }
 
 // The fix, and why the file runs on the server: the server component it imports, or else the way up its importers to each page
 async function getClientApiWarning(id: string, apis: string[], chains: string[][], context: Context): Promise<string> {
   const { root } = context.environment.config;
   const uses = apis.map((api) => (api === "Component" || api === "PureComponent" ? api : `${api}()`)).join(", ");
-  const runsOnServer = `${getFileName(id, root)} uses ${uses} from react, which runs only in the browser, but runs on the server`;
+  const runsOnServer = `${getFileName(id, root)} uses ${uses} from react, which React's build for server components lacks, but a client component can use, also when SSR renders it on the server`;
   // A file without a directive that imports a server component runs on the server for it, and a "use client" file can't import one
   const walk = (file: string) => getModule(context, file);
   const { serverComponentImport } = (await walk(getFile(id))).directives.length === 0 ? await findServerComponentImport(getFile(id), walk) : {};
