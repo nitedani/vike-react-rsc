@@ -4,9 +4,7 @@ import type { ReactFormState } from "react-dom/client";
 import type { PageContext } from "vike/types";
 import { getAbortDigest } from "../abort";
 import { readVikeAbort } from "../edges/vikeRsc";
-import { getRenderErrorHint } from "../clientApiHint";
 import { getPageElement } from "../integration/getPageElement";
-import { getServerComponentImports } from "../serverComponentFlags";
 import type { HeadSettings } from "../integration/getHeadSettings";
 import "../types/PageContext";
 import { runInScope, type Scope } from "./scope";
@@ -81,7 +79,6 @@ export async function runAction(pageContext: PageContext, input: ActionCallInput
 // The Flight starts rendering when its stream is first read: for a page, that's after data(), and never if nobody
 // reads it. A reader that stops early, e.g. because the client left, aborts the render.
 function renderOnRead<Payload>(scope: Scope, getPayload: () => Payload): ReadableStream<Uint8Array> {
-  const { pageContext } = scope;
   const stopped = new AbortController();
   let chunks: AsyncIterator<Uint8Array> | undefined;
   const render = () =>
@@ -94,8 +91,7 @@ function renderOnRead<Payload>(scope: Scope, getPayload: () => Payload): Readabl
           if (abort) return getAbortDigest(abort);
           // Not the abort, nor what failed because of it
           if (stopped.signal.aborted) return;
-          const hint = getRenderErrorHint(error, getServerComponentImports(pageContext));
-          console.error(`[vike-react-rsc] A server component, or a value sent to the browser, failed${hint ? `: ${hint}` : ""}:`, error);
+          console.error("[vike-react-rsc] A server component, or a value sent to the browser, failed:", error);
         },
       })
     );

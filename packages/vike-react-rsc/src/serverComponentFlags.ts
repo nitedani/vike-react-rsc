@@ -19,15 +19,6 @@ export function findServerComponent(pageContext: PageContext): ServerComponentFl
   return getComponentConfigValues(pageContext).find((component): component is ServerComponentFlags => "isServerComponent" in component);
 }
 
-/** The files from each of the page's Page, Layouts, Wrappers or Loading that is a server component because it imports one, to
- * that server component */
-export function getServerComponentImports(pageContext: PageContext): string[][] {
-  return getComponentConfigValues(pageContext).flatMap((component) => {
-    const { serverComponentImport } = component as Partial<ServerComponentFlags>;
-    return serverComponentImport ? [serverComponentImport] : [];
-  });
-}
-
 // A +Loading file's value is `{ layout, component }`: the plugin flags that object
 function getComponentConfigValues(pageContext: PageContext): object[] {
   return componentConfigNames.flatMap((configName): object | object[] => pageContext.config[configName] ?? []);

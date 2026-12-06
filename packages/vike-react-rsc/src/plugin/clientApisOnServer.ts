@@ -1,9 +1,14 @@
 import { Visitor, type ESTree, type Plugin } from "vite";
-import { clientApis } from "../clientApiHint";
 import { getComponentConfigs } from "./componentConfigs";
 import { describeServerComponentImport, getBuildImporters, getDevImporters } from "./diagnostics";
 import { getDirectives, getFile, getFileName, isAppFile, isModuleFile, parseCompiled } from "./parse";
 import { findServerComponentImport, getModule, type Context } from "./serverComponentImports";
+
+const clientApis: string[] = [
+  "Component", "PureComponent", "addTransitionType", "createContext", "startTransition", "useActionState", "useContext",
+  "useDeferredValue", "useEffect", "useEffectEvent", "useImperativeHandle", "useInsertionEffect", "useLayoutEffect",
+  "useOptimistic", "useReducer", "useRef", "useState", "useSyncExternalStore", "useTransition",
+];
 
 /** An app's server file that names a browser-only React API, so not through `export *` or `React[key]`, gets a warning, in
  * dev as the server loads it and in the build one that lists every such file, naming each Page, Layout, Wrapper or Loading
