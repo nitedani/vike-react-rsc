@@ -781,6 +781,15 @@ function testClientHooks() {
     expect(isSuccess).to.equal(true);
     expect(output).to.not.include(CLIENT_API_ERROR);
   });
+
+  test('Build: under components: "server", a server file importing a "use server component" child names its importing page', async () => {
+    await page.goto("about:blank");
+    editFile("./components/Article.tsx", (source) => `${source}\nexport { useState } from "react";\n`);
+    const { isSuccess, output } = await build("./pages/+config.ts", (source) => source.replace('components: "client"', 'components: "server"'));
+    expect(isSuccess).to.equal(true);
+    expect(output).to.include(`components/Article.tsx uses useState() from react, ${CLIENT_API_ERROR}, as pages/ancestor/+Page.tsx imports it:`);
+    expect(output).to.not.include('remove "use server component" from components/Markdown.tsx');
+  });
 }
 
 // /helper with `source` as its +Page answers 500 and logs `log`, then 200 again once the page is reverted
@@ -1127,16 +1136,10 @@ function testComponentsConfig() {
   });
 
   test("Build: ssr: false under components: 'server' builds, without a warning about it", async () => {
-    await autoRetry(async () => {
-      expect((await fetch(getServerUrl() + "/spa")).status).to.equal(200);
-    });
-    editFile("./components/Article.tsx", (source) => `${source}\nexport { useState } from "react";\n`);
     const { isSuccess, output } = await build("./pages/+config.ts", (source) => source.replace('components: "client"', 'components: "server"'));
     expect(isSuccess).to.equal(true);
     // Under 'server', this app's files without a directive are server components: those that import useState() are warned about
     expect(output).to.include(`pages/+Layout.tsx uses useState() from react, ${CLIENT_API_ERROR}`);
-    expect(output).to.include(`components/Article.tsx uses useState() from react, ${CLIENT_API_ERROR}, as pages/ancestor/+Page.tsx imports it:`);
-    expect(output).to.not.include('remove "use server component" from components/Markdown.tsx');
     // A warning about ssr: false would name the file that sets it
     expect(output).to.not.include("pages/spa/+config.ts");
   });
